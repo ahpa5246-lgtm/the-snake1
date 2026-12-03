@@ -34,3 +34,33 @@ jobs:
         with:
           name: recurrent-smoke-not-for-production
           path: research/snakity/checkpoints/
+  pretrained-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt
+      - name: Fetch pinned pretrained model
+        working-directory: research/snakity
+        run: python bootstrap.py
+      - name: Compare pretrained model to existing hybrid
+        run: python research/snakity/benchmark.py --candidate research/snakity/checkpoints/ckpt_ep88599.pt --seeds 4 --turns 120 --output benchmark-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-blackout-regression
+          path: benchmark-report.json
+      - name: Verify continued PPO from pretrained weights
+        working-directory: research/snakity
+        env:
+          SNAKE1_BATCH: '10'
+          SNAKE1_ROLLOUTS: '1'
+          SNAKE1_MAX_TURNS: '12'
+          SNAKE1_EVAL_EVERY: '1000000'
+        run: |
+          python basic_rl.py
+          test -s checkpoints/ckpt_ep88600.pt
