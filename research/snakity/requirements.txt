@@ -1,0 +1,7 @@
+numpy
+numba
+torch
+tqdm
+pyinstrument
+safetensors
+requests

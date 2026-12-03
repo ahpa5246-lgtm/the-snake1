@@ -1,0 +1,36 @@
+name: Recurrent Blackout experiment
+on:
+  push:
+    branches: ['research/recurrent-blackout']
+  pull_request:
+    paths: ['research/snakity/**', '.github/workflows/recurrent-blackout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r research/snakity/requirements.txt
+      - run: python -m compileall -q research/snakity
+      - run: python research/snakity/smoke.py
+      - name: Actual PPO training smoke
+        working-directory: research/snakity
+        env:
+          SNAKE1_BATCH: '10'
+          SNAKE1_ROLLOUTS: '1'
+          SNAKE1_MAX_TURNS: '12'
+          SNAKE1_EVAL_EVERY: '100'
+        run: |
+          python basic_rl.py
+          test -s checkpoints/ckpt_ep0000.pt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recurrent-smoke-not-for-production
+          path: research/snakity/checkpoints/
