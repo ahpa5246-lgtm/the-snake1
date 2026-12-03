@@ -14,3 +14,7 @@ SNAKE1_BATCH=100 SNAKE1_ROLLOUTS=1000 SNAKE1_MAX_TURNS=300 python basic_rl.py
 Run on a GPU (e.g. a Kaggle notebook), keep checkpoints and pool in persistent storage using SNAKE1_CHECKPOINT_DIR. Each invocation adds rollouts to the latest saved checkpoint. Batch size must be even. The curriculum starts with safe random opponents when the pool is empty; successful models enter a historical pool, PFSP enabled by default. The optional ExIT teacher is disabled rather than silently assuming an external service. The published checkpoint is third-party trained, not evidence of our own training.
 
 The upstream simulator has documented rule differences. The smoke test is only a regression check. A held-out match benchmark against the current production policy on a conformant engine, validation of Blackout information masking and latency, and manual promotion are required before deployment.
+
+## Paired regression benchmark
+
+From the repository root, install both requirements-training.txt and research/snakity/requirements.txt, then run `python research/snakity/benchmark.py --candidate research/snakity/checkpoints/ckpt_ep88599.pt --seeds 32`. Mirrored seats, two tactical opponents, radius-five observations, wins/survival/latency/invalid actions. Fixed food without respawning is not equivalent to official competition. No automatic promotion.
