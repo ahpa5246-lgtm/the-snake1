@@ -39,7 +39,7 @@ def schedule(ids,games,seed):
         pairs.extend((a,b) for a,b in zip(rotation[:len(rotation)//2],reversed(rotation[len(rotation)//2:])) if a is not None and b is not None)
         rotation=[rotation[0],rotation[-1],*rotation[1:-1]]
     # Balanced prefix of round-robin rounds when a complete all-pairs grid exceeds budget.
-    if len(ids)>games//20:raise ValueError("Too many checkpoints for meaningful weekly coverage; increase budget or predeclare a cohort")
+    if len(ids)>max(3,games//20):raise ValueError("Too many checkpoints for meaningful weekly coverage; increase budget or predeclare a cohort")
     for i in range(games//4):
         a,b=pairs[i%len(pairs)];s=seed+2*i
         yield s,[a,b];yield s,[b,a]
