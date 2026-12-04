@@ -1,0 +1,52 @@
+name: League lab CPU verification
+on:
+  push:
+    branches: ['research/recurrent-blackout']
+    paths: ['research/snakity/**','.github/workflows/league-lab-ci.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt
+      - run: python -m compileall -q research/snakity
+      - run: bash -n research/snakity/league.sh research/snakity/install_schedule.sh
+      - run: python research/snakity/bootstrap.py --output research/snakity/checkpoints/ckpt_ep88599.pt
+      - name: Real on-policy CPU training smoke (not GPU)
+        run: python research/snakity/train_standard_gpu.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --device cpu --batch-size 4 --batches 1 --max-turns 16
+      - name: Verify immutable saved model and schedule
+        run: |
+          PYTHONPATH=research/snakity python - <<'PY'
+          from pathlib import Path
+          import torch
+          from train_standard_gpu import digest,load_net
+          from weekly_league import schedule
+          p=next(Path("league/models").glob("*.pt"))
+          assert p.stem==digest(p)
+          ck=torch.load(p,weights_only=True)
+          assert ck["training"]["optimizer_steps"]>0
+          load_net(p)
+          rows=list(schedule(["a","b","c","d"],8000,123))
+          assert len(rows)==8000 and set(k for _,s in rows for k in s)=={"a","b","c","d"}
+          assert len({s for s,_ in rows})==4000
+          print("Verified snapshot load and 8000-game schedule")
+          PY
+      - name: Actual tiny league, not 10000 games
+        run: python research/snakity/weekly_league.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --games 4 --gate-games 4 --seed 601111 --output league/reports/smoke
+      - name: Inspect actual ranked replay source compatibility
+        run: python research/snakity/collect_ranked.py --db league/live.sqlite --output league/live-replays.json
+      - name: Real replay adaptation if eligible
+        run: python research/snakity/live_adapt_ranked.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: league-smoke-evidence
+          path: |
+            league/models/*.json
+            league/reports/smoke/

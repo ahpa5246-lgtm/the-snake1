@@ -1,0 +1,29 @@
+{
+  "official_rules": {
+    "repo": "https://github.com/BattlesnakeOfficial/rules",
+    "commit": "87e094e2e1c224e9dea67743fd3c2249137c4057"
+  },
+  "snake_zoo": {
+    "repo": "https://github.com/BattlesnakeOfficial/snake-zoo",
+    "commit": "6c2edcdb6e35a5ccc03a9cdd80e4af74e9baf4a8"
+  },
+  "shapeshifter": {
+    "repo": "https://github.com/JonathanArns/shapeshifter",
+    "commit": "1320bfc02051a34d773c76bdd1608732af3d4f03",
+    "build": "cargo build --release --bin shapeshifter --features prod",
+    "note": "No license verified; run separately from original repo, do not redistribute."
+  },
+  "snork": {
+    "repo": "https://github.com/wrenger/snork",
+    "evidence": "README reports second in 2021 Winter Classic Elite (Flood agent); zoo default Mobility is a distinct agent and must be calibrated."
+  },
+  "safe_random": {
+    "slug": "bombastic-bob",
+    "repo": "https://github.com/coreyja/battlesnake-rs"
+  },
+  "promotion": {
+    "internal_games": 10000,
+    "external_gate_required": true,
+    "automatic_deploy": false
+  }
+}

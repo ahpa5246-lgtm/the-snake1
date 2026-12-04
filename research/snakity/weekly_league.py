@@ -60,6 +60,9 @@ def evaluate(paths,champ,games,seed,out,gate_games=None):
         t=totals[k];return .5*(t["duel_wins"]/t["duel_games"] if t["duel_games"] else 0)+.5*(t["ffa_wins"]/t["ffa_games"] if t["ffa_games"] else 0)
     ranked=sorted(ids,key=score,reverse=True);candidate=max(paths,key=score)
     report=dict(selection_games=games,ranking=[dict(id=k,score=score(k),**totals[k]) for k in ranked],selected=candidate,champion=champ,hashes=hashes,production_promoted=False,external_gate_required=True)
+    selected=candidate
+    if candidate==champ and len(paths)>1:
+        candidate=max((k for k in paths if k!=champ),key=score)
     if candidate!=champ:
         # Exactly 2,000 fresh games in full run: half duels, half FFA with fixed hybrid and another frozen model where available.
         g=gate_games if gate_games is not None else games//4;g-=g%4
@@ -79,7 +82,7 @@ def evaluate(paths,champ,games,seed,out,gate_games=None):
             bootstrap={}
             for k,v in strata.items():
                 samples=sorted(statistics.mean(rng.choices(v,k=len(v))) for _ in range(2000));bootstrap[k]={"difference":statistics.mean(v),"ci95":[samples[50],samples[1949]]}
-            report.update(gate_games=g,gate=bootstrap,internal_pass=all(v["ci95"][0]>0 for v in bootstrap.values()) and len(paths)>=3)
+            report.update(gate_games=g,gate=bootstrap,challenger=candidate,internal_pass=selected!=champ and all(v["ci95"][0]>0 for v in bootstrap.values()) and len(paths)>=3)
     else:
         report.update(gate_games=0,internal_pass=False,reason="Current champion won selection; retain it.")
     assert hashes=={k:digest(v) for k,v in paths.items()}
