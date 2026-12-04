@@ -38,7 +38,7 @@ jobs:
           print("Verified snapshot load and 8000-game schedule")
           PY
       - name: Actual tiny league, not 10000 games
-        run: python research/snakity/weekly_league.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --games 4 --gate-games 4 --seed 601111 --output league/reports/smoke
+        run: python research/snakity/weekly_league.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --games 12 --gate-games 4 --seed 601111 --output league/reports/smoke
       - name: Inspect actual ranked replay source compatibility
         run: python research/snakity/collect_ranked.py --db league/live.sqlite --output league/live-replays.json
       - name: Real replay adaptation if eligible
