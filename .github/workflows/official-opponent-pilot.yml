@@ -1,4 +1,4 @@
-name: Official rules and Shapeshifter pilot
+name: Official rules and independent opponents pilot
 on:
   push:
     branches: ['research/recurrent-blackout']
@@ -7,6 +7,10 @@ permissions:
   contents: read
 jobs:
   independent:
+    strategy:
+      fail-fast: false
+      matrix:
+        opponent: [shapeshifter, snork]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -23,34 +27,51 @@ jobs:
           cd /tmp/rules
           git checkout 87e094e2e1c224e9dea67743fd3c2249137c4057
           go build -o /tmp/battlesnake ./cli/battlesnake/main.go
-      - name: Build unmodified independent Shapeshifter
+      - name: Build historical unmodified Shapeshifter (latest source failed compilation)
+        if: matrix.opponent == 'shapeshifter'
         run: |
           git clone https://github.com/JonathanArns/shapeshifter.git /tmp/shapeshifter
           cd /tmp/shapeshifter
-          git checkout 1320bfc02051a34d773c76bdd1608732af3d4f03
-          cargo build --release --bin shapeshifter --features prod
+          git checkout 15cee96ebcc644888b7830cc54dd4655e252b8d0
+          rustup toolchain install nightly-2023-08-11 --profile minimal
+          cargo +nightly-2023-08-11 build --locked --release --bin shapeshifter --features prod
+      - name: Build unmodified Snork
+        if: matrix.opponent == 'snork'
+        run: |
+          git clone https://github.com/wrenger/snork.git /tmp/snork
+          cd /tmp/snork
+          git checkout 76bec0c9c76b31b209fbeb8e409bb3e4c9133eb2
+          cargo build --release --bin server
       - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt
       - run: python research/snakity/bootstrap.py --output research/snakity/checkpoints/ckpt_ep88599.pt
-      - name: Real official-engine duel against Shapeshifter
+      - name: Actual official-engine duels
+        env:
+          OPPONENT: ${{ matrix.opponent }}
         run: |
           mkdir -p league/reports/official-pilot
-          PORT=8080 /tmp/shapeshifter/target/release/shapeshifter > league/reports/official-pilot/shapeshifter.log 2>&1 &
+          if [[ "$OPPONENT" == shapeshifter ]]; then
+            PORT=8080 /tmp/shapeshifter/target/release/shapeshifter > league/reports/official-pilot/opponent.log 2>&1 &
+          else
+            /tmp/snork/target/release/server --host 127.0.0.1:8080 --config '{"Flood":{}}' > league/reports/official-pilot/opponent.log 2>&1 &
+          fi
           python research/snakity/local_checkpoint_server.py --checkpoint research/snakity/checkpoints/ckpt_ep88599.pt --port 8101 > league/reports/official-pilot/candidate.log 2>&1 &
           for url in http://127.0.0.1:8080/ http://127.0.0.1:8101/; do
-            curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 2 "$url"
+            curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 2 "$url"
           done
           PYTHONPATH=research/snakity python - <<'PY'
-          import json
+          import json,os
           from pathlib import Path
           from official_gate import play,validate_url
-          seats=[("recurrent","http://127.0.0.1:8101"),("shapeshifter","http://127.0.0.1:8080")]
+          p=Path("league/reports/official-pilot")
+          seats=[("recurrent","http://127.0.0.1:8101"),(os.environ["OPPONENT"],"http://127.0.0.1:8080")]
           for _,url in seats: validate_url(url)
-          out=[play("/tmp/battlesnake",986729,seats),play("/tmp/battlesnake",986729,list(reversed(seats)))]
-          Path("league/reports/official-pilot/result.json").write_text(json.dumps(out,indent=2))
+          out=[play("/tmp/battlesnake",986729,seats,p/"raw"),play("/tmp/battlesnake",986729,list(reversed(seats)),p/"raw")]
+          (p/"result.json").write_text(json.dumps(out,indent=2))
           print(json.dumps(out,indent=2))
+          assert not any(r["request_failures"] for r in out), "Request failure; no strength conclusion"
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: official-shapeshifter-pilot
+          name: official-${{ matrix.opponent }}-pilot
           path: league/reports/official-pilot/
