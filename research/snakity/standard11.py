@@ -42,31 +42,36 @@ class StandardAgent(ArenaAgent):
             if neck is not None:self.rt.prev_head=(neck["x"]+2,12-neck["y"])
         x,s,actions=self.observe(raw)
         logits,_,self.rt.hc=self.rt.net(x,s,self.rt.hc,priv=None)
-        you=raw["you"];h=you["head"];b=raw["board"]
-        positions={i:(h["x"]+DELTA[a][0],h["y"]+DELTA[a][1]) for i,a in enumerate(actions)}
-        food={(p["x"],p["y"]) for p in b["food"]}
-        safe=[i for i,a in enumerate(actions) if not known_death(raw,a)]
-        def risk(i):
-            q=positions[i]; our_length=len(you["body"])+(q in food)
-            return any(s["id"]!=you["id"] and len(s["body"])+(q in food)>=our_length and abs(q[0]-s["head"]["x"])+abs(q[1]-s["head"]["y"])==1 for s in b["snakes"])
-        pool=[i for i in safe if not risk(i)] or safe or list(range(3))
-        # Only override the neural choice for critical starvation when a safe
-        # food path is present. BFS avoids choosing an inaccessible apple.
-        if you["health"]<=18 and food and safe:
-            blocked={(p["x"],p["y"]) for sn in b["snakes"] for p in sn["body"][:-1]}
-            def distance(i):
-                from collections import deque
-                start=positions[i]; seen={start};queue=deque([(start,1)])
-                while queue:
-                    (a,c),d=queue.popleft()
-                    if (a,c) in food:return d
-                    for dx,dy in DELTA.values():
-                        q=(a+dx,c+dy)
-                        if 0<=q[0]<11 and 0<=q[1]<11 and q not in seen and q not in blocked:
-                            seen.add(q);queue.append((q,d+1))
-                return 999
-            distances={i:distance(i) for i in pool}
-            if min(distances.values())<you["health"]:
-                best=min(distances.values());pool=[i for i in pool if distances[i]==best]
+        pool=allowed_actions(raw,actions)
         self.last_move=actions[max(pool,key=lambda i:float(logits[0,i]))]
         return self.last_move
+
+
+def allowed_actions(raw,actions):
+    you=raw["you"];h=you["head"];b=raw["board"]
+    positions={i:(h["x"]+DELTA[a][0],h["y"]+DELTA[a][1]) for i,a in enumerate(actions)}
+    food={(p["x"],p["y"]) for p in b["food"]}
+    safe=[i for i,a in enumerate(actions) if not known_death(raw,a)]
+    def risk(i):
+        q=positions[i]; our_length=len(you["body"])+(q in food)
+        return any(s["id"]!=you["id"] and len(s["body"])+(q in food)>=our_length and abs(q[0]-s["head"]["x"])+abs(q[1]-s["head"]["y"])==1 for s in b["snakes"])
+    pool=[i for i in safe if not risk(i)] or safe or list(range(3))
+    # Only override the neural choice for critical starvation when a safe
+    # food path is present. BFS avoids choosing an inaccessible apple.
+    if you["health"]<=18 and food and safe:
+        blocked={(p["x"],p["y"]) for sn in b["snakes"] for p in sn["body"][:-1]}
+        def distance(i):
+            from collections import deque
+            start=positions[i]; seen={start};queue=deque([(start,1)])
+            while queue:
+                (a,c),d=queue.popleft()
+                if (a,c) in food:return d
+                for dx,dy in DELTA.values():
+                    q=(a+dx,c+dy)
+                    if 0<=q[0]<11 and 0<=q[1]<11 and q not in seen and q not in blocked:
+                        seen.add(q);queue.append((q,d+1))
+            return 999
+        distances={i:distance(i) for i in pool}
+        if min(distances.values())<you["health"]:
+            best=min(distances.values());pool=[i for i in pool if distances[i]==best]
+    return pool
