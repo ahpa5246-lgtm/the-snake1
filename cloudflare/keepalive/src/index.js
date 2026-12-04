@@ -1,4 +1,6 @@
 const STATUS_KEY = "moses-staff-uptime";
+const RECURRENT_STATUS_KEY = "snake1-recurrent-uptime";
+const RECURRENT_URL = "https://the-snake1-recurrent.onrender.com/";
 const MATCH_KEY = "moses-staff-matches";
 const REPLAY_INDEX_KEY = "moses-staff-replay-index";
 const REPLAY_PREFIX = "moses-staff-replay:";
@@ -242,16 +244,16 @@ function dashboardHtml() {
   </script></body></html>`;
 }
 
-async function checkSnake(env) {
+async function checkSnake(env, key = STATUS_KEY, target = env.SNAKE_URL) {
   const now = new Date().toISOString();
-  const status = await readStatus(env);
+  const status = (await env.STATUS.get(key, "json")) || emptyStatus();
   status.monitoring_started_utc ||= now;
   status.last_check_utc = now;
   status.total_checks += 1;
   const started = Date.now();
 
   try {
-    const response = await fetch(env.SNAKE_URL, {
+    const response = await fetch(target, {
       headers: { "User-Agent": "Moses-Staff-Cloudflare-Keeper/1.0" },
       signal: AbortSignal.timeout(25000),
       redirect: "follow",
@@ -273,23 +275,24 @@ async function checkSnake(env) {
   status.uptime_percentage = Number(
     ((status.successful_checks / Math.max(1, status.total_checks)) * 100).toFixed(3),
   );
-  await env.STATUS.put(STATUS_KEY, JSON.stringify(status));
+  await env.STATUS.put(key, JSON.stringify(status));
   return status;
 }
 
 export default {
   async scheduled(_controller, env, ctx) {
-    return ctx.waitUntil(Promise.all([checkSnake(env), syncReplays(env), refreshTraining(env)]));
+    return ctx.waitUntil(Promise.all([checkSnake(env), checkSnake(env, RECURRENT_STATUS_KEY, env.RECURRENT_URL || RECURRENT_URL), syncReplays(env), refreshTraining(env)]));
   },
 
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/check") {
-      await Promise.all([checkSnake(env), syncReplays(env), refreshTraining(env)]);
+      await Promise.all([checkSnake(env), checkSnake(env, RECURRENT_STATUS_KEY, env.RECURRENT_URL || RECURRENT_URL), syncReplays(env), refreshTraining(env)]);
       return Response.json(await combinedStatus(env), {
         headers: { "Cache-Control": "no-store" },
       });
     }
+    if (url.pathname === "/api/recurrent-status") return Response.json((await env.STATUS.get(RECURRENT_STATUS_KEY, "json")) || emptyStatus(), { headers: { "Cache-Control": "no-store" } });
     if (url.pathname === "/api/status") return Response.json(await combinedStatus(env), {
       headers: { "Cache-Control": "no-store" },
     });
