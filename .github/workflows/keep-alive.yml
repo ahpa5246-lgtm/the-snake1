@@ -2,8 +2,6 @@ name: Keep Moses Staff Awake
 
 on:
   schedule:
-    # Render free services spin down after inactivity. Avoid minute 0 where
-    # scheduled GitHub Actions commonly experience heavier queueing.
     - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
 
@@ -12,34 +10,32 @@ permissions:
 
 concurrency:
   group: render-keep-alive
-  # A delayed run must not cancel another wake-up that is already reaching a
-  # cold Render instance. Each job is bounded to three minutes.
   cancel-in-progress: false
 
 jobs:
   ping:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - snake: original
+            url: https://the-snake1.onrender.com/
+          - snake: recurrent
+            url: https://the-snake1-recurrent.onrender.com/
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
-      - name: Ping Battlesnake endpoint
+      - name: Check ${{ matrix.snake }} Battlesnake endpoint
+        env:
+          URL: ${{ matrix.url }}
         shell: bash
         run: |
           set -euo pipefail
-          URL="https://the-snake1.onrender.com/"
-          echo "Pinging $URL"
-          curl --fail --silent --show-error \
-            --location \
-            --connect-timeout 20 \
-            --max-time 90 \
-            --retry 2 \
-            --retry-delay 5 \
-            --retry-all-errors \
-            -H 'User-Agent: Moses-Staff-KeepAlive/1.0' \
-            "$URL" > response.json
+          curl --fail --silent --show-error --location --connect-timeout 20 --max-time 90 --retry 1 --retry-delay 5 --retry-all-errors "$URL" > response.json
           python - <<'PY'
           import json
           from pathlib import Path
-          data = json.loads(Path('response.json').read_text())
-          assert data.get('apiversion') == '1', f"Unexpected response: {data}"
-          print('Battlesnake is awake and returned a valid API response.')
+          data=json.loads(Path("response.json").read_text())
+          assert data.get("apiversion")=="1", data
+          print("Battlesnake endpoint verified:", data.get("version"))
           PY
