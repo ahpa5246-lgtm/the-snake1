@@ -1,0 +1,44 @@
+name: Arena replay recurrent learning pilot
+on:
+  push:
+    branches: ['research/recurrent-blackout']
+    paths: ['research/snakity/arena.py','research/snakity/live_sequence.py','research/snakity/standard_gate.py','research/snakity/arena_smoke.py','.github/workflows/arena-recurrent-learning.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt
+      - run: python -m compileall -q research/snakity
+      - run: python research/snakity/arena_smoke.py
+      - run: mkdir -p results && python research/snakity/bootstrap.py --output results/blackout-base.pt
+      - run: echo '3e0939660e66dc11914091e68d1b2883b6578e50c149cb0421aa52ab79128d25  results/blackout-base.pt' | sha256sum -c -
+      - name: Download completed online matches from existing replay archive
+        run: |
+          curl --fail --silent --show-error --location --max-time 120 --retry 2 https://moses-staff-keeper.moses-staff.workers.dev/api/replays -o "$RUNNER_TEMP/replays.json" || curl --fail --silent --show-error --location --max-time 120 --retry 2 https://the-snake1.onrender.com/learning/replays -o "$RUNNER_TEMP/replays.json"
+          python -c 'import json,sys; assert isinstance(json.load(open(sys.argv[1]))["games"],list)' "$RUNNER_TEMP/replays.json"
+      - name: Train separate Standard 11x11 candidate from real trajectories
+        run: python research/snakity/live_sequence.py --source "$RUNNER_TEMP/replays.json" --base results/blackout-base.pt --output results/standard-candidate.pt --report results/replay-training.json
+      - name: Benchmark adapted candidate, no promotion
+        run: |
+          if test -s results/standard-candidate.pt; then
+            python research/snakity/standard_gate.py --candidate results/standard-candidate.pt --base results/blackout-base.pt --output results/standard-gate.json
+          else
+            echo 'No eligible training data, no candidate or promotion.'
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arena-recurrent-pilot
+          path: |
+            results/replay-training.json
+            results/standard-candidate.pt
+            results/standard-gate.json
