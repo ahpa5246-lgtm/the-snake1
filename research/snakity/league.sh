@@ -19,7 +19,11 @@ case "${1:-}" in
     # Do not spend GPU time on rejected or missing replay data.
     "$PY" research/snakity/collect_ranked.py || echo "Replay collection unavailable; on-policy self-play remains valid."
     "$PY" research/snakity/live_adapt_ranked.py --base "$CHAMP"
-    "$PY" research/snakity/train_standard_gpu.py --base "$CHAMP" --device cuda --batches "${SNAKE_BATCHES:-100}" --batch-size "${SNAKE_BATCH_SIZE:-32}" --seed "$(date +%s)"
+    TRAINBASE="$CHAMP"
+    if [[ -f league/latest-gpu.path ]]; then TRAINBASE="$(cat league/latest-gpu.path)"; test -f "$TRAINBASE"; fi
+    "$PY" research/snakity/train_standard_gpu.py --base "$TRAINBASE" --device cuda --batches "${SNAKE_BATCHES:-100}" --batch-size "${SNAKE_BATCH_SIZE:-32}" --seed "$(date +%s)" | tee league/logs/latest-gpu.log
+    awk '/^SNAPSHOT / {p=$2} END {if (p=="") exit 1; print p}' league/logs/latest-gpu.log > league/latest-gpu.path.tmp
+    mv league/latest-gpu.path.tmp league/latest-gpu.path
     ;;
   weekly)
     exec 9>league/compute.lock

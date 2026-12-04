@@ -1,7 +1,7 @@
 """Use independent, unmodified opponents through the official rules CLI.
 No invented scores, no remote public services; all URLs must be loopback.
 """
-import argparse,json,random,subprocess,tempfile,statistics
+import argparse,json,random,subprocess,tempfile,statistics,gzip,re,hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import urlopen
@@ -13,7 +13,7 @@ def validate_url(url):
         if str(data.get("apiversion"))!="1":raise ValueError("Not a Battlesnake endpoint")
     return data
 
-def play(cli,seed,seats):
+def play(cli,seed,seats,evidence=None):
     with tempfile.TemporaryDirectory() as td:
         output=Path(td)/"game.jsonl"
         cmd=[cli,"play","-W","11","-H","11","-g","standard","-m","standard","-t","500","-r",str(seed),"-o",str(output)]
@@ -24,9 +24,14 @@ def play(cli,seed,seats):
         if not {"winnerName","isDraw"}<=res.keys():raise RuntimeError("Missing official outcome")
         names={n for n,u in seats}
         if not res["isDraw"] and res["winnerName"] not in names:raise RuntimeError("Unknown official winner")
-        # Keep raw official results and process output hash for audit.
-        import hashlib
-        return dict(seed=seed,seats=[n for n,_ in seats],winner=None if res["isDraw"] else res["winnerName"],frames=len(lines)-2,sha256=hashlib.sha256(output.read_bytes()).hexdigest(),engine_result=res)
+        raw=output.read_bytes();sha=hashlib.sha256(raw).hexdigest()
+        log=proc.stdout+"\n"+proc.stderr
+        failures=[s for s in log.splitlines() if re.search(r"Request to .* failed|Failed to (?:parse|read|decode)|invalid move|Error communicating with server|Bad HTTP status",s,re.I)]
+        if evidence is not None:
+            evidence.mkdir(parents=True,exist_ok=True)
+            with gzip.open(evidence/(sha+".jsonl.gz"),"wb") as f:f.write(raw)
+            (evidence/(sha+".log")).write_text(log)
+        return dict(seed=seed,seats=[n for n,_ in seats],winner=None if res["isDraw"] else res["winnerName"],frames=len(lines)-2,sha256=sha,engine_result=res,request_failures=len(failures))
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("--config",type=Path,required=True);p.add_argument("--cli",default="battlesnake");p.add_argument("--pairs",type=int,default=100);p.add_argument("--seed",type=int,required=True);p.add_argument("--output",type=Path,required=True);a=p.parse_args()
@@ -43,7 +48,9 @@ def main():
                 for k in results:
                     seats=[(k,endpoints[k]),(name,url)]
                     if i%2:seats.reverse()
-                    row=play(a.cli,seed,seats);log.write(json.dumps(row)+"\n");log.flush();results[k].append(int(row["winner"]==k))
+                    row=play(a.cli,seed,seats,a.output/'raw');
+                    if row['request_failures']:raise RuntimeError('Official engine reported a request failure; inspect raw log, no valid strength conclusion')
+                    log.write(json.dumps(row)+"\n");log.flush();results[k].append(int(row["winner"]==k))
             diffs=[x-y for x,y in zip(results["candidate"],results["champion"])]
             boot=sorted(statistics.mean(rng.choices(diffs,k=len(diffs))) for _ in range(3000))
             report[name]=dict(candidate_win_rate=statistics.mean(results["candidate"]),champion_win_rate=statistics.mean(results["champion"]),ci95=[boot[75],boot[2924]],games=2*a.pairs)
@@ -53,7 +60,9 @@ def main():
             for i in range(a.pairs):
                 seats=[(name,endpoints[name]),("bombastic-bob",endpoints["bombastic-bob"])]
                 if i%2:seats.reverse()
-                row=play(a.cli,a.seed+900000+i,seats);log.write(json.dumps(row)+"\n");log.flush();rows.append(int(row["winner"]==name))
+                row=play(a.cli,a.seed+900000+i,seats,a.output/'raw');
+                if row['request_failures']:raise RuntimeError('Opponent calibration invalid: request failure')
+                log.write(json.dumps(row)+"\n");log.flush();rows.append(int(row["winner"]==name))
             report[name]["calibration_win_rate"]=statistics.mean(rows)
     report["review_eligible"]=all(report[k]["ci95"][0]>=-.05 and report[k]["calibration_win_rate"]>=.7 for k in ("shapeshifter","snork")) and any(report[k]["ci95"][0]>0 for k in ("shapeshifter","snork"))
     (a.output/"official-report.json").write_text(json.dumps(dict(results=report,endpoint_info=infos,production_promoted=False),indent=2));print(json.dumps(report,indent=2))

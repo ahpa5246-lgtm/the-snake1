@@ -19,7 +19,7 @@ jobs:
       - run: bash -n research/snakity/league.sh research/snakity/install_schedule.sh
       - run: python research/snakity/bootstrap.py --output research/snakity/checkpoints/ckpt_ep88599.pt
       - name: Real on-policy CPU training smoke (not GPU)
-        run: python research/snakity/train_standard_gpu.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --device cpu --batch-size 4 --batches 1 --max-turns 16
+        run: python research/snakity/train_standard_gpu.py --base research/snakity/checkpoints/ckpt_ep88599.pt --archive league/models --device cpu --batch-size 4 --batches 1 --max-turns 100
       - name: Verify immutable saved model and schedule
         run: |
           PYTHONPATH=research/snakity python - <<'PY'
@@ -48,5 +48,6 @@ jobs:
         with:
           name: league-smoke-evidence
           path: |
+            league/models/*.pt
             league/models/*.json
             league/reports/smoke/
