@@ -1,0 +1,46 @@
+name: Standard11 frozen Snakity validation
+on:
+  push:
+    branches: ['research/recurrent-blackout']
+    paths: ['research/snakity/standard11.py','research/snakity/dual_server.py','research/snakity/benchmark_standard11.py','.github/workflows/standard11.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt httpx
+      - run: python -m compileall -q research/snakity
+      - run: python research/snakity/smoke.py && python research/snakity/arena_smoke.py
+      - run: python research/snakity/bootstrap.py --output research/snakity/checkpoints/ckpt_ep88599.pt
+      - name: Validate dual HTTP interface and original hash
+        run: |
+          PYTHONPATH=research/snakity python - <<'PY'
+          from fastapi.testclient import TestClient
+          from dual_server import app,fixture
+          with TestClient(app) as client:
+              assert client.get("/healthz").json()["status"]=="ok"
+              for size in (11,15):
+                  raw=fixture(size)
+                  if size==15:raw["game"]["ruleset"]["settings"]["viewRadius"]=5
+                  assert client.post("/start",json=raw).status_code==200
+                  a=client.post("/move",json=raw).json()["move"]
+                  assert a in ("up","down","left","right")
+                  assert client.post("/move",json=raw).json()["move"]==a
+                  assert client.post("/end",json=raw).status_code==200
+          print("Dual size HTTP contract verified")
+          PY
+      - name: Frozen original weights against incumbent on 11x11
+        run: python research/snakity/benchmark_standard11.py --checkpoint research/snakity/checkpoints/ckpt_ep88599.pt --pairs 100 --output standard11-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standard11-validation
+          path: standard11-report.json

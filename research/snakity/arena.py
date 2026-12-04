@@ -12,7 +12,7 @@ DELTA={"up":(0,1),"down":(0,-1),"left":(-1,0),"right":(1,0)}
 
 def compatible(raw, initial=False):
     b=raw.get("board",{}); game=raw.get("game",{}); rules=game.get("ruleset",{})
-    return (b.get("width"),b.get("height"))==(11,11) and rules.get("name")=="standard" and game.get("map","standard") in ("standard","") and rules.get("settings",{}).get("viewRadius") is None and not b.get("hazards") and 1<=len(b.get("snakes",[]))<=4 and (not initial or len(b["snakes"])==4)
+    return (b.get("width"),b.get("height"))==(11,11) and rules.get("name")=="standard" and game.get("map","standard") in ("standard","",None) and rules.get("settings",{}).get("viewRadius") is None and not b.get("hazards") and 1<=len(b.get("snakes",[]))<=4 and (not initial or len(b["snakes"]) in (2,3,4))
 
 def known_death(raw,move):
     h=raw["you"]["head"]; dx,dy=DELTA[move]; q=(h["x"]+dx,h["y"]+dy)
@@ -23,11 +23,11 @@ def known_death(raw,move):
     return False
 
 class ArenaAgent:
-    def __init__(self,path):
-        self.rt=rt.model(str(path),str(Path(__file__).with_name("model_config.json")),device="cpu")
+    def __init__(self,path,net=None):
+        self.rt=rt.model(str(path),str(Path(__file__).with_name("model_config.json")),device="cpu",net=net)
         self.reset()
     def reset(self):
-        self.rt.reset(); self.seats={}; self.turn=-1
+        self.rt.reset(); self.seats={}; self.turn=-1; self.last_move=None
     def observe(self,raw):
         if not compatible(raw): raise ValueError("Not compatible 11x11 Standard")
         turn=int(raw["turn"])
@@ -66,8 +66,10 @@ class ArenaAgent:
         return x,s,actions
     @torch.no_grad()
     def choose(self,raw):
+        if int(raw["turn"])==self.turn and self.last_move is not None: return self.last_move
         x,s,actions=self.observe(raw)
         logits,_,self.rt.hc=self.rt.net(x,s,self.rt.hc,priv=None)
         safe=[i for i,m in enumerate(actions) if not known_death(raw,m)]
         pool=safe or list(range(3))
-        return actions[max(pool,key=lambda i:float(logits[0,i]))]
+        self.last_move=actions[max(pool,key=lambda i:float(logits[0,i]))]
+        return self.last_move

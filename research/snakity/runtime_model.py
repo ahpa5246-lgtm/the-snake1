@@ -27,11 +27,14 @@ def _load_state(path, device):
 
 
 class model:
-    def __init__(self, ckpt_path, config_path, device=None, seat=0):
+    def __init__(self, ckpt_path, config_path, device=None, seat=0, net=None):
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.cfg = _load_cfg(config_path)
-        self.net = brl.SnakeNet(**self.cfg).to(self.device).eval()
-        self.net.load_state_dict(_load_state(ckpt_path, self.device))
+        if net is None:
+            self.net = brl.SnakeNet(**self.cfg).to(self.device).eval()
+            self.net.load_state_dict(_load_state(ckpt_path, self.device))
+        else:
+            self.net = net
         self.seat = seat
         self.view_offsets = np.stack([VIEW_DX, VIEW_DY], 1)
 

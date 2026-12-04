@@ -9,8 +9,8 @@ if str(HERE) not in sys.path:
 import runtime_model as rt
 
 class RecurrentAgent:
-    def __init__(self, checkpoint, device="cpu"):
-        self.model = rt.model(str(checkpoint), str(HERE / "model_config.json"), device=device)
+    def __init__(self, checkpoint, device="cpu", net=None):
+        self.model = rt.model(str(checkpoint), str(HERE / "model_config.json"), device=device, net=net)
         self.seats = {}
         self.last_turn = -1
         self.last_move = None
