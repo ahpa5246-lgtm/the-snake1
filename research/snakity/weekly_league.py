@@ -32,8 +32,14 @@ def match(models,ids,paths,hybrid,meta,seed,seat_order):
 def schedule(ids,games,seed):
     """Mirrored duel schedule and rotating 4-player schedule, all ids included."""
     if games%4:raise ValueError("Game count must be divisible by 4")
-    rng=random.Random(seed);pairs=list(itertools.combinations(ids,2));rng.shuffle(pairs)
-    if len(pairs)>games//4:raise ValueError("Budget insufficient to cover every model pair")
+    rng=random.Random(seed);rotation=list(ids);rng.shuffle(rotation)
+    if len(rotation)%2:rotation.append(None)
+    pairs=[]
+    for _ in range(len(rotation)-1):
+        pairs.extend((a,b) for a,b in zip(rotation[:len(rotation)//2],reversed(rotation[len(rotation)//2:])) if a is not None and b is not None)
+        rotation=[rotation[0],rotation[-1],*rotation[1:-1]]
+    # Balanced prefix of round-robin rounds when a complete all-pairs grid exceeds budget.
+    if len(ids)>games//20:raise ValueError("Too many checkpoints for meaningful weekly coverage; increase budget or predeclare a cohort")
     for i in range(games//4):
         a,b=pairs[i%len(pairs)];s=seed+2*i
         yield s,[a,b];yield s,[b,a]
@@ -59,7 +65,7 @@ def evaluate(paths,champ,games,seed,out,gate_games=None):
     def score(k):
         t=totals[k];return .5*(t["duel_wins"]/t["duel_games"] if t["duel_games"] else 0)+.5*(t["ffa_wins"]/t["ffa_games"] if t["ffa_games"] else 0)
     ranked=sorted(ids,key=score,reverse=True);candidate=max(paths,key=score)
-    report=dict(selection_games=games,ranking=[dict(id=k,score=score(k),**totals[k]) for k in ranked],selected=candidate,champion=champ,hashes=hashes,production_promoted=False,external_gate_required=True)
+    report=dict(selection_games=games,all_pairs_covered=(len(ids)*(len(ids)-1)//2<=games//4),ranking=[dict(id=k,score=score(k),**totals[k]) for k in ranked],selected=candidate,champion=champ,hashes=hashes,production_promoted=False,external_gate_required=True)
     selected=candidate
     if candidate==champ and len(paths)>1:
         candidate=max((k for k in paths if k!=champ),key=score)
