@@ -41,8 +41,11 @@ def health():return {"status":"ok","checkpoint_sha256":EXPECTED,"modes":["standa
 def start(state:GameState):
     raw=state.model_dump();key=raw["game"]["id"]
     with lock:
-        prune();games.pop(key,None);m=mode(raw)
-        if m!="fallback":games[key]=(m,StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET),time.monotonic())
+        m=mode(raw)
+        # A delayed or retried /start must not discard already accumulated memory.
+        if key not in games:
+            prune()
+            if m!="fallback":games[key]=(m,StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET),time.monotonic())
     return on_start(state)
 @app0.post("/move")
 def move(state:GameState):
@@ -51,7 +54,7 @@ def move(state:GameState):
         m=mode(raw)
         try:
             if m=="fallback":return on_move(state)
-            if key not in games and raw["turn"]==0:
+            if key not in games and (raw["turn"]==0 or m=="standard11"):
                 prune();games[key]=(m,StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET),time.monotonic())
             if key not in games or games[key][0]!=m:return on_move(state)
             _,agent,_=games[key]

@@ -31,7 +31,15 @@ class StandardAgent(ArenaAgent):
 
     @torch.no_grad()
     def choose(self,raw):
-        if int(raw["turn"])==self.turn and self.last_move is not None:return self.last_move
+        turn=int(raw["turn"])
+        if turn<=self.turn and self.last_move is not None:return self.last_move
+        # After a lost request or cold restart, rebuild Standard observation
+        # from its complete board, rather than failing the remainder of the game.
+        if turn!=self.turn+1:
+            self.reset();self.turn=turn-1
+            body=raw["you"]["body"];head=body[0]
+            neck=next((p for p in body[1:] if p!=head),None)
+            if neck is not None:self.rt.prev_head=(neck["x"]+2,12-neck["y"])
         x,s,actions=self.observe(raw)
         logits,_,self.rt.hc=self.rt.net(x,s,self.rt.hc,priv=None)
         you=raw["you"];h=you["head"];b=raw["board"]
