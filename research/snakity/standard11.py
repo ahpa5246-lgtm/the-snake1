@@ -51,30 +51,54 @@ class StandardAgent(ArenaAgent):
 
 
 def allowed_actions(raw,actions):
-    you=raw["you"];h=you["head"];b=raw["board"]
+    """Mask proven deaths and prefer an escape, preserving neural ranking."""
+    from collections import deque
+    you=raw["you"]; h=you["head"]; b=raw["board"]
     positions={i:(h["x"]+DELTA[a][0],h["y"]+DELTA[a][1]) for i,a in enumerate(actions)}
     food={(p["x"],p["y"]) for p in b["food"]}
-    safe=[i for i,a in enumerate(actions) if not known_death(raw,a)]
+    bodies={sn["id"]:tuple((p["x"],p["y"]) for p in sn["body"]) for sn in b["snakes"]}
+    occupied={p for body in bodies.values() for p in body[:-1]}
+    legal=[i for i,a in enumerate(actions) if not known_death(raw,a)
+           and (you["health"]>1 or positions[i] in food)]
+    if not legal:return list(range(len(actions)))
     def risk(i):
-        q=positions[i]; our_length=len(you["body"])+(q in food)
-        return any(s["id"]!=you["id"] and len(s["body"])+(q in food)>=our_length and abs(q[0]-s["head"]["x"])+abs(q[1]-s["head"]["y"])==1 for s in b["snakes"])
-    pool=[i for i in safe if not risk(i)] or safe or list(range(3))
-    # Only override the neural choice for critical starvation when a safe
-    # food path is present. BFS avoids choosing an inaccessible apple.
-    if you["health"]<=18 and food and safe:
-        blocked={(p["x"],p["y"]) for sn in b["snakes"] for p in sn["body"][:-1]}
+        q=positions[i]
+        return any(sn["id"]!=you["id"] and len(sn["body"])>=len(you["body"])
+                   and abs(q[0]-sn["head"]["x"])+abs(q[1]-sn["head"]["y"])==1
+                   and q not in occupied
+                   and (sn.get("health",100)>1 or q in food) for sn in b["snakes"])
+    own=tuple((p["x"],p["y"]) for p in you["body"])
+    fixed={p for sid,body in bodies.items() if sid!=you["id"] for p in body[:-2]}
+    def can_escape(i):
+        q=positions[i]; eats=q in food
+        moved=(q,)+own[:-1]
+        if eats:moved=moved+(moved[-1],)
+        remaining=100 if eats else you["health"]-1
+        blocked=set(moved[:-1])|fixed
+        return any(0<=v[0]<11 and 0<=v[1]<11 and v not in blocked
+                   and (remaining>1 or (v in food and v!=q))
+                   for dx,dy in DELTA.values() for v in [(q[0]+dx,q[1]+dy)])
+    escaping=[i for i in legal if can_escape(i)]
+    uncontested=[i for i in legal if not risk(i)]
+    pool=[i for i in uncontested if i in escaping] or uncontested or escaping or legal
+    if you["health"]<=18 and food:
         def distance(i):
-            from collections import deque
-            start=positions[i]; seen={start};queue=deque([(start,1)])
+            start=positions[i]; seen={start}; queue=deque([(start,1)])
             while queue:
                 (a,c),d=queue.popleft()
                 if (a,c) in food:return d
+                if d>=you["health"]:continue
                 for dx,dy in DELTA.values():
                     q=(a+dx,c+dy)
-                    if 0<=q[0]<11 and 0<=q[1]<11 and q not in seen and q not in blocked:
+                    if 0<=q[0]<11 and 0<=q[1]<11 and q not in seen and q not in occupied:
                         seen.add(q);queue.append((q,d+1))
             return 999
         distances={i:distance(i) for i in pool}
-        if min(distances.values())<you["health"]:
-            best=min(distances.values());pool=[i for i in pool if distances[i]==best]
+        if min(distances.values())>you["health"]:
+            all_distances={i:distance(i) for i in legal}
+            viable=[i for i in legal if all_distances[i]<=you["health"]]
+            if viable:
+                pool=viable;distances=all_distances
+        best=min(distances[i] for i in pool)
+        if best<=you["health"]:pool=[i for i in pool if distances[i]==best]
     return pool
