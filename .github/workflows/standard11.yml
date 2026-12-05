@@ -2,7 +2,7 @@ name: Standard11 frozen Snakity validation
 on:
   push:
     branches: ['research/recurrent-blackout']
-    paths: ['research/snakity/standard11.py','research/snakity/dual_server.py','research/snakity/benchmark_standard11.py','.github/workflows/standard11.yml']
+    paths: ['research/snakity/standard11.py','research/snakity/dual_server.py','research/snakity/benchmark_standard11.py','tests/test_standard11_recovery.py','.github/workflows/standard11.yml']
   workflow_dispatch:
 permissions:
   contents: read
