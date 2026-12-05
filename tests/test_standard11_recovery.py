@@ -1,3 +1,4 @@
+# Regression coverage for the Standard11 recurrent-state adapter.
 from __future__ import annotations
 
 import sys
