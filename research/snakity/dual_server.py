@@ -21,7 +21,7 @@ NET=rt.model(str(PATH),str(HERE/"model_config.json"),device="cpu").net
 def fixture(size):
     snake={"id":"warm","head":{"x":size//2,"y":size//2},"body":[{"x":size//2,"y":size//2}]*3,"health":100}
     return {"turn":0,"game":{"id":"warm","map":"standard","ruleset":{"name":"standard","settings":{}}},"board":{"width":size,"height":size,"snakes":[snake],"food":[],"hazards":[]},"you":snake}
-StandardAgent(PATH,NET).choose(fixture(11));RecurrentAgent(PATH,net=NET).choose(fixture(15))
+StandardAgent(PATH,NET).choose(fixture(11));RecurrentAgent(PATH,net=NET,record_history=False).choose(fixture(15))
 app0=FastAPI(); games={}; lock=threading.RLock()
 from collections import Counter, OrderedDict
 counters=Counter()
@@ -32,7 +32,7 @@ def remember(key,turn,direction):
     recent.move_to_end((key,turn))
     while len(recent)>256:recent.popitem(last=False)
 def new_agent(m):
-    return StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET)
+    return StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET,record_history=False)
 def mode(raw):
     if compatible(raw):return "standard11"
     b=raw["board"];settings=raw["game"]["ruleset"].get("settings",{})
@@ -66,9 +66,11 @@ def move(state:GameState):
             if m=="fallback":
                 counters["fallback"]+=1
                 return on_move(state)
-            if key not in games and (raw["turn"]==0 or m=="standard11"):
+            if key not in games:
                 prune();games[key]=(m,new_agent(m),time.monotonic())
-            if key not in games or games[key][0]!=m:return on_move(state)
+            if key not in games or games[key][0]!=m:
+                counters["mode_fallback"]+=1
+                return on_move(state)
             _,agent,_=games[key]
             turn=int(raw["turn"])
             last=agent.turn if m=="standard11" else agent.last_turn
