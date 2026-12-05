@@ -23,6 +23,16 @@ def fixture(size):
     return {"turn":0,"game":{"id":"warm","map":"standard","ruleset":{"name":"standard","settings":{}}},"board":{"width":size,"height":size,"snakes":[snake],"food":[],"hazards":[]},"you":snake}
 StandardAgent(PATH,NET).choose(fixture(11));RecurrentAgent(PATH,net=NET).choose(fixture(15))
 app0=FastAPI(); games={}; lock=threading.RLock()
+from collections import Counter, OrderedDict
+counters=Counter()
+recent=OrderedDict()
+def game_key(raw):return (raw["game"]["id"],raw["you"]["id"])
+def remember(key,turn,direction):
+    recent[(key,turn)]=direction
+    recent.move_to_end((key,turn))
+    while len(recent)>256:recent.popitem(last=False)
+def new_agent(m):
+    return StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET)
 def mode(raw):
     if compatible(raw):return "standard11"
     b=raw["board"];settings=raw["game"]["ruleset"].get("settings",{})
@@ -33,38 +43,55 @@ def prune():
     for key,(_,_,t) in list(games.items()):
         if now-t>1800:games.pop(key,None)
     while len(games)>=128:games.pop(min(games,key=lambda k:games[k][2]),None)
-@app0.get("/")
-def info():return {"apiversion":"1","author":"Moses Staff / Snakity MIT","color":"#7a35c9","head":"default","tail":"default","version":"recurrent-dual-1"}
+@app0.api_route("/",methods=["GET","HEAD"])
+def info():return {"apiversion":"1","author":"Moses Staff / Snakity MIT","color":"#7a35c9","head":"default","tail":"default","version":"recurrent-dual-2"}
 @app0.get("/healthz")
-def health():return {"status":"ok","checkpoint_sha256":EXPECTED,"modes":["standard11","blackout15"],"games":len(games),"rss_mb":_resident_memory_mb()}
+def health():return {"status":"ok","checkpoint_sha256":EXPECTED,"modes":["standard11","blackout15"],"games":len(games),"rss_mb":_resident_memory_mb(),"decisions":dict(counters)}
 @app0.post("/start")
 def start(state:GameState):
-    raw=state.model_dump();key=raw["game"]["id"]
+    raw=state.model_dump();key=game_key(raw)
     with lock:
         m=mode(raw)
         # A delayed or retried /start must not discard already accumulated memory.
         if key not in games:
             prune()
-            if m!="fallback":games[key]=(m,StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET),time.monotonic())
+            if m!="fallback":games[key]=(m,new_agent(m),time.monotonic())
     return on_start(state)
 @app0.post("/move")
 def move(state:GameState):
-    raw=state.model_dump();key=raw["game"]["id"]
+    raw=state.model_dump();key=game_key(raw)
     with lock:
         m=mode(raw)
         try:
-            if m=="fallback":return on_move(state)
+            if m=="fallback":
+                counters["fallback"]+=1
+                return on_move(state)
             if key not in games and (raw["turn"]==0 or m=="standard11"):
-                prune();games[key]=(m,StandardAgent(PATH,NET) if m=="standard11" else RecurrentAgent(PATH,net=NET),time.monotonic())
+                prune();games[key]=(m,new_agent(m),time.monotonic())
             if key not in games or games[key][0]!=m:return on_move(state)
             _,agent,_=games[key]
+            turn=int(raw["turn"])
+            last=agent.turn if m=="standard11" else agent.last_turn
+            if (key,turn) in recent:
+                counters["retry"]+=1
+                return JSONResponse({"move":recent[(key,turn)]})
+            if turn<last:
+                counters["stale"]+=1
+                if m=="standard11":
+                    direction=new_agent(m).choose(raw)
+                    remember(key,turn,direction)
+                    return JSONResponse({"move":direction})
+                return on_move(state)
             direction=agent.choose(raw);games[key]=(m,agent,time.monotonic())
+            remember(key,turn,direction)
+            counters[m]+=1
             return JSONResponse({"move":direction})
         except Exception:
+            counters["error_fallback"]+=1
             log.exception("Recurrent policy failed; tactical fallback");games.pop(key,None)
             return on_move(state)
 @app0.post("/end")
 def end(state:GameState):
-    with lock:games.pop(state.model_dump()["game"]["id"],None)
+    with lock:games.pop(game_key(state.model_dump()),None)
     return on_end(state)
 app=LiveReplayMiddleware(app0)
