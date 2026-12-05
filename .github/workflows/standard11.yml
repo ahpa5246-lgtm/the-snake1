@@ -2,7 +2,7 @@ name: Standard11 frozen Snakity validation
 on:
   push:
     branches: ['research/recurrent-blackout']
-    paths: ['research/snakity/standard11.py','research/snakity/dual_server.py','research/snakity/benchmark_standard11.py','tests/test_standard11_recovery.py','.github/workflows/standard11.yml']
+    paths: ['research/snakity/standard11.py','research/snakity/adapter.py','research/snakity/dual_server.py','research/snakity/benchmark_standard11.py','tests/test_standard11_recovery.py','.github/workflows/standard11.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,16 +26,30 @@ jobs:
         run: |
           PYTHONPATH=research/snakity python - <<'PY'
           from fastapi.testclient import TestClient
-          from dual_server import app,fixture
+          from dual_server import app,fixture,games,game_key,counters
+          from copy import deepcopy
           with TestClient(app) as client:
               assert client.get("/healthz").json()["status"]=="ok"
+              assert client.head("/").status_code==200
               for size in (11,15):
                   raw=fixture(size)
+                  raw["game"]["id"]=f"warm-{size}"
                   if size==15:raw["game"]["ruleset"]["settings"]["viewRadius"]=5
                   assert client.post("/start",json=raw).status_code==200
                   a=client.post("/move",json=raw).json()["move"]
                   assert a in ("up","down","left","right")
                   assert client.post("/move",json=raw).json()["move"]==a
+                  if size==11:
+                      next_raw=deepcopy(raw)
+                      next_raw["turn"]=2
+                      next_raw["you"]["head"]={"x":6,"y":5}
+                      next_raw["you"]["body"]=[{"x":6,"y":5},{"x":5,"y":5},{"x":5,"y":4}]
+                      next_raw["board"]["snakes"]=[next_raw["you"]]
+                      assert client.post("/move",json=next_raw).status_code==200
+                      assert games[game_key(raw)][1].turn==2
+                      assert client.post("/move",json=raw).json()["move"]==a
+                      assert games[game_key(raw)][1].turn==2
+                      assert counters["error_fallback"]==0
                   assert client.post("/end",json=raw).status_code==200
           print("Dual size HTTP contract verified")
           PY
