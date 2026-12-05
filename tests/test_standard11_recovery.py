@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -48,22 +49,26 @@ def raw_state(turn: int):
     }
 
 
-def test_stale_turn_is_recomputed_instead_of_reusing_a_future_move():
-    agent = make_agent(turn=4, last_move="right")
+class StandardRequestRecoveryTests(unittest.TestCase):
+    def test_stale_turn_is_recomputed_instead_of_reusing_a_future_move(self):
+        agent = make_agent(turn=4, last_move="right")
 
-    with patch("standard11.allowed_actions", return_value=[1]):
-        move = agent.choose(raw_state(turn=2))
+        with patch("standard11.allowed_actions", return_value=[1]):
+            move = agent.choose(raw_state(turn=2))
 
-    assert move == "down"
-    assert agent.turn == 2
-    assert agent.rt.prev_head == (7, 8)
+        self.assertEqual(move, "down")
+        self.assertEqual(agent.turn, 2)
+        self.assertEqual(agent.rt.prev_head, (7, 8))
+
+    def test_exact_duplicate_turn_reuses_its_cached_move(self):
+        agent = make_agent(turn=2, last_move="left")
+
+        def unexpected_observe(_raw):
+            raise AssertionError("An exact duplicate should be idempotent")
+
+        agent.observe = unexpected_observe
+        self.assertEqual(agent.choose(raw_state(turn=2)), "left")
 
 
-def test_exact_duplicate_turn_reuses_its_cached_move():
-    agent = make_agent(turn=2, last_move="left")
-
-    def unexpected_observe(_raw):
-        raise AssertionError("An exact duplicate should be idempotent")
-
-    agent.observe = unexpected_observe
-    assert agent.choose(raw_state(turn=2)) == "left"
+if __name__ == "__main__":
+    unittest.main()
