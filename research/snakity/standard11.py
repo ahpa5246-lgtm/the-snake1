@@ -32,9 +32,12 @@ class StandardAgent(ArenaAgent):
     @torch.no_grad()
     def choose(self,raw):
         turn=int(raw["turn"])
-        if turn<=self.turn and self.last_move is not None:return self.last_move
-        # After a lost request or cold restart, rebuild Standard observation
-        # from its complete board, rather than failing the remainder of the game.
+        # Only an exact retry may reuse the cached move. An older out-of-order
+        # request must be rebuilt from its own complete Standard board; returning
+        # a move computed for a later turn can be illegal or strategically wrong.
+        if turn==self.turn and self.last_move is not None:return self.last_move
+        # After a lost request, stale request, or cold restart, rebuild Standard
+        # observation from its complete board rather than failing the remainder.
         if turn!=self.turn+1:
             self.reset();self.turn=turn-1
             body=raw["you"]["body"];head=body[0]
