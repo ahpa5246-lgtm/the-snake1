@@ -10,7 +10,7 @@ from unittest.mock import patch
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research" / "snakity"))
-from standard11 import StandardAgent
+from standard11 import StandardAgent, allowed_actions
 
 
 class FixedNetwork:
@@ -69,6 +69,35 @@ class StandardRequestRecoveryTests(unittest.TestCase):
 
         agent.observe = unexpected_observe
         self.assertEqual(agent.choose(raw_state(turn=2)), "left")
+
+    
+class StandardSafetyTests(unittest.TestCase):
+    def state(self, health, food, opponents=()):
+        raw=raw_state(7)
+        raw["you"].update(id="ours", health=health)
+        raw["board"]["snakes"]=[raw["you"],*opponents]
+        raw["board"]["food"]=[dict(x=x,y=y) for x,y in food]
+        return raw
+
+    def test_food_on_last_health_point_is_not_filtered(self):
+        raw=self.state(1,[(5,6)])
+        self.assertEqual(allowed_actions(raw,["up","left","right"]),[0])
+
+    def test_food_reachable_on_exact_starvation_turn(self):
+        raw=self.state(2,[(5,7)])
+        self.assertEqual(allowed_actions(raw,["up","left","right"]),[0])
+
+    def test_last_health_contested_food_is_still_the_only_chance(self):
+        head={"x":6,"y":6}
+        enemy={"id":"enemy","head":head,"health":50,"body":[head,{"x":7,"y":6},{"x":8,"y":6}]}
+        raw=self.state(1,[(5,6)],[enemy])
+        self.assertEqual(allowed_actions(raw,["up","left","right"]),[0])
+
+    def test_head_collision_avoided_when_safe_alternative_exists(self):
+        head={"x":6,"y":6}
+        enemy={"id":"enemy","head":head,"health":50,"body":[head,{"x":7,"y":6},{"x":8,"y":6}]}
+        raw=self.state(100,[],[enemy])
+        self.assertNotIn(0,allowed_actions(raw,["up","left","right"]))
 
 
 if __name__ == "__main__":
