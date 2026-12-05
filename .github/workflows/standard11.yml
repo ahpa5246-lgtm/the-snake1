@@ -19,6 +19,8 @@ jobs:
       - run: pip install -r requirements-training.txt -r research/snakity/requirements.txt httpx
       - run: python -m compileall -q research/snakity
       - run: python research/snakity/smoke.py && python research/snakity/arena_smoke.py
+      - name: Test Standard request ordering and retry recovery
+        run: python -m pytest -q tests/test_standard11_recovery.py
       - run: python research/snakity/bootstrap.py --output research/snakity/checkpoints/ckpt_ep88599.pt
       - name: Validate dual HTTP interface and original hash
         run: |
