@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 from main import app as tactical_app
 from live_recorder import record_end, record_move, record_start
 from replay_stream import replay_export_chunks
@@ -31,7 +32,7 @@ class LiveReplayMiddleware:
                 (b"content-type", b"application/json"),
                 (b"cache-control", b"no-store"),
             ]})
-            for chunk in replay_export_chunks(limit):
+            async for chunk in iterate_in_threadpool(replay_export_chunks(limit)):
                 await send({"type": "http.response.body", "body": chunk, "more_body": True})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
             return
@@ -44,6 +45,9 @@ class LiveReplayMiddleware:
         more = True
         while more:
             message = await receive()
+            if message.get("type") == "http.disconnect":
+                # The client cancelled before sending the complete body.
+                return
             if message.get("type") != "http.request":
                 continue
             chunks.append(message.get("body", b""))
@@ -73,14 +77,14 @@ class LiveReplayMiddleware:
             state = json.loads(request_body.decode("utf-8"))
             path = scope["path"]
             if path == "/start":
-                record_start(state)
+                await run_in_threadpool(record_start, state)
             elif path == "/end":
-                record_end(state)
+                await run_in_threadpool(record_end, state)
             else:
                 response = json.loads(b"".join(response_chunks).decode("utf-8"))
                 move = response.get("move")
                 if move in {"up", "down", "left", "right"}:
-                    record_move(state, move, latency_ms)
+                    await run_in_threadpool(record_move, state, move, latency_ms)
         except Exception:
             # Telemetry must never cost a live game.
             pass
