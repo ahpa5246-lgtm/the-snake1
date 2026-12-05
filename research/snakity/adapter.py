@@ -9,11 +9,12 @@ if str(HERE) not in sys.path:
 import runtime_model as rt
 
 class RecurrentAgent:
-    def __init__(self, checkpoint, device="cpu", net=None):
+    def __init__(self, checkpoint, device="cpu", net=None, record_history=True):
         self.model = rt.model(str(checkpoint), str(HERE / "model_config.json"), device=device, net=net)
         self.seats = {}
         self.last_turn = -1
         self.last_move = None
+        self.record_history=record_history
 
     def choose(self, raw):
         board, you = raw["board"], raw["you"]
@@ -24,6 +25,10 @@ class RecurrentAgent:
             return self.last_move
         if turn < self.last_turn:
             raise ValueError("Out of order turn")
+        gap=turn!=self.last_turn+1
+        if gap:
+            self.model.reset()
+            self.model.t=turn
         if not self.seats:
             self.seats[you["id"]] = 0
         for snake in sorted(board["snakes"], key=lambda s: s["id"]):
@@ -49,6 +54,8 @@ class RecurrentAgent:
             q = point(snake.get("head"))
             if k and q is not None:
                 heads.add(q)
+        if gap and len(body)>1:
+            self.model.prev_head=next((p for p in body[1:] if p!=head),None)
         food = {q for p in board["food"] if (q := point(p)) is not None}
         cells = np.zeros((len(self.model.view_offsets), 3), dtype=np.int32)
         cells[:, 0] = -1
@@ -60,4 +67,5 @@ class RecurrentAgent:
         apple = next((point(p) for p in board["food"] if turn > 0 and p.get("spawn_turn") == turn), None)
         self.last_move = self.model(cells, apple, head, body, health=you["health"])
         self.last_turn = turn
+        if not self.record_history:self.model.log.clear()
         return self.last_move
